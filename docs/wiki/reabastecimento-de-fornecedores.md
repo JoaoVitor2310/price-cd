@@ -10,6 +10,8 @@ Pra fornecedores que a gente já conhece (já temos o Steam ID guardado), buscam
 |---|---|
 | Sob comando — quem aciona decide quando pedir um reabastecimento de um fornecedor específico | Não é automático nesse sentido; depende de quem chama |
 
+Quem pede é o Sistema Estoque, com o segredo dele. Sem o segredo, o pedido é recusado antes de qualquer coisa rodar: o reabastecimento cria Trades no Sistema Estoque, então ninguém de fora pode dispará-lo (até 29/11/2026 qualquer um podia).
+
 ## Passo a passo
 
 | Situação | O que acontece |

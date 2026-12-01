@@ -18,7 +18,11 @@ describe("SuppliersModule", () => {
 		"STEAMTRADES_SESSION",
 		"SISTEMA_ESTOQUE_URL",
 		"EXTERNAL_SECRET",
+		"INTERNAL_SECRET",
+		"CHATBOT_INTERNAL_SECRET",
 	] as const;
+	const INTERNAL = "test-internal-secret";
+	const CHATBOT = "test-chatbot-secret-0123456789abcdef0123";
 	const savedEnv = Object.fromEntries(
 		SUPPLIERS_ENV.map((key) => [key, process.env[key]]),
 	);
@@ -59,6 +63,7 @@ describe("SuppliersModule", () => {
 		process.env.STEAMTRADES_SESSION = "test-session";
 		process.env.SISTEMA_ESTOQUE_URL = "http://sistema-estoque.test";
 		process.env.EXTERNAL_SECRET = "test-external-secret";
+		process.env.INTERNAL_SECRET = INTERNAL;
 		vi.spyOn(console, "log").mockImplementation(() => {});
 		const moduleRef = await Test.createTestingModule({
 			imports: [AppConfigModule, SuppliersModule],
@@ -76,15 +81,72 @@ describe("SuppliersModule", () => {
 		app.useLogger(false);
 		await app.init();
 
-		const response = await request(app.getHttpServer()).post(
-			"/suppliers/find-new",
-		);
+		const response = await request(app.getHttpServer())
+			.post("/suppliers/find-new")
+			.set("Authorization", `Bearer ${INTERNAL}`);
 
 		expect(response.status).toBe(500);
 		expect(response.body).toEqual({
 			error: "Suppliers queue unavailable: Redis is not connected",
 		});
 		await app.close();
+	});
+
+	describe("the token (the 2026-11-28 incident)", () => {
+		// Aberta, a rota deixava qualquer um disparar a varredura, que comenta
+		// no SteamTrades com a nossa conta e grava fornecedores no Estoque.
+		const appWithQueue = async () => {
+			process.env.STEAMTRADES_SESSION = "test-session";
+			process.env.SISTEMA_ESTOQUE_URL = "http://sistema-estoque.test";
+			process.env.EXTERNAL_SECRET = "test-external-secret";
+			process.env.INTERNAL_SECRET = INTERNAL;
+			process.env.CHATBOT_INTERNAL_SECRET = CHATBOT;
+			vi.spyOn(console, "log").mockImplementation(() => {});
+			const queue = { enqueue: vi.fn().mockResolvedValue(undefined) };
+			const moduleRef = await Test.createTestingModule({
+				imports: [AppConfigModule, SuppliersModule],
+			})
+				.overrideProvider(SupplierDiscoveryQueue)
+				.useValue(queue)
+				.compile();
+			const app = moduleRef.createNestApplication<NestExpressApplication>();
+			app.useLogger(false);
+			await app.init();
+			return { app, queue };
+		};
+
+		it.each([
+			["no token", {}],
+			["a wrong Bearer token", { Authorization: "Bearer wrong" }],
+			// O chatbot não chama esta rota (ADR 0012).
+			["the chatbot's token", { Authorization: `Bearer ${CHATBOT}` }],
+		])("refuses %s with 401 and enqueues nothing", async (_label, headers) => {
+			const { app, queue } = await appWithQueue();
+
+			const response = await request(app.getHttpServer())
+				.post("/suppliers/find-new")
+				.set(headers);
+
+			expect(response.status).toBe(401);
+			expect(response.body).toEqual({
+				success: false,
+				error: "Invalid internal_secret",
+			});
+			expect(queue.enqueue).not.toHaveBeenCalled();
+			await app.close();
+		});
+
+		it("queues the discovery for the Sistema Estoque's Bearer token", async () => {
+			const { app, queue } = await appWithQueue();
+
+			const response = await request(app.getHttpServer())
+				.post("/suppliers/find-new")
+				.set("Authorization", `Bearer ${INTERNAL}`);
+
+			expect(response.status).toBe(202);
+			expect(queue.enqueue).toHaveBeenCalledTimes(1);
+			await app.close();
+		});
 	});
 
 	it("hands the use case the queue registered under the port", async () => {

@@ -24,10 +24,13 @@ const build = () => {
 
 const call = async (body: Record<string, unknown>) => {
 	const deps = build();
+	const fullBody = { gameNames: ["Hades"], ...body };
+	// O token sai da requisição (`requestToken`): no Express, `req.body` é o
+	// mesmo JSON que o pipe validou.
 	const result = await deps.controller.research(
-		{ gameNames: ["Hades"], ...body } as never,
+		fullBody as never,
 		deps.response as never,
-		deps.request as never,
+		{ ...deps.request, headers: {}, body: fullBody } as never,
 	);
 	return { ...deps, result };
 };

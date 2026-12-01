@@ -92,6 +92,48 @@ describe("docker-compose", () => {
 		);
 	});
 
+	describe("published ports", () => {
+		/** As linhas da lista `ports:` de um serviço (vazia se ele não publica nada). */
+		const publishedPorts = (service: string): string[] => {
+			const block = blocks.get(service) ?? "";
+			const section = block.match(/^(\s*)ports:\s*\n((?:\1\s+-.*\n?)+)/m);
+			if (!section) return [];
+			return section[2]
+				.split("\n")
+				.map((line) => line.trim().replace(/^-\s*/, "").replace(/^"|"$/g, ""))
+				.filter(Boolean);
+		};
+
+		it.each(["price-researcher", "price-researcher-dev"])(
+			"%s publishes its port on the host loopback only",
+			(service) => {
+				// O Docker passa por cima do ufw: porta publicada sem IP fica aberta
+				// em 0.0.0.0 para a internet. O nginx do Estoque e o chatbot usam a
+				// rede Docker, nunca a porta do host.
+				const ports = publishedPorts(service);
+				expect(ports.length).toBeGreaterThan(0);
+				for (const port of ports) {
+					expect(port).toMatch(
+						/^127\.0\.0\.1:\$\{HOST_PORT(_DEV)?:-\d+\}:5555$/,
+					);
+				}
+			},
+		);
+
+		it("reads the port lines it guards", () => {
+			// Se o parser parasse de achar a lista, o teste acima passaria a
+			// conferir zero linhas. Este caso garante que ele enxerga as duas.
+			expect(publishedPorts("price-researcher")).toEqual([
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: é a interpolação do compose, literal
+				"127.0.0.1:${HOST_PORT:-5555}:5555",
+			]);
+			expect(publishedPorts("price-researcher-dev")).toEqual([
+				// biome-ignore lint/suspicious/noTemplateCurlyInString: é a interpolação do compose, literal
+				"127.0.0.1:${HOST_PORT_DEV:-5556}:5555",
+			]);
+		});
+	});
+
 	describe("production image", () => {
 		it("comes from GHCR under a lowercase name, with an overridable tag for rollback", () => {
 			expect(blocks.get("price-researcher")).toMatch(

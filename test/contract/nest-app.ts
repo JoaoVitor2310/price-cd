@@ -10,6 +10,7 @@ import { ListsRunQueue } from "@/application/lists/ports/lists-run-queue.port.js
 import { SupplierDiscoveryQueue } from "@/application/suppliers/ports/supplier-discovery-queue.port.js";
 import { AppModule } from "@/nest/app.module.js";
 import { configureNestApp } from "@/nest/configure-app.js";
+import { CONTRACT_SECRET } from "./contract-cases.js";
 import {
 	jobQueueDouble,
 	listTopicFetcherDouble,
@@ -35,6 +36,10 @@ export function setContractEnv(): void {
 	process.env.SISTEMA_ESTOQUE_URL = "http://sistema-estoque.test";
 	process.env.EXTERNAL_SECRET = "contract-external-secret";
 	process.env.STEAMTRADES_SESSION = "contract-session-cookie";
+	// O token que `lists/run` e `suppliers/find-new` exigem. Fixo aqui, e não
+	// no `env` de cada caso, porque um `env` reconstrói o app. As rotas de
+	// pesquisa continuam em demo sem token: o que decide é o token mandado.
+	process.env.INTERNAL_SECRET = CONTRACT_SECRET;
 }
 
 /**

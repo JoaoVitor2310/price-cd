@@ -36,9 +36,14 @@ describe("ListsModule", () => {
 	const gameSearcher = { search: vi.fn().mockResolvedValue([]) };
 	const tradeImporter = { import: vi.fn().mockResolvedValue(undefined) };
 
+	const INTERNAL = "test-internal-secret";
+	const CHATBOT = "test-chatbot-secret-0123456789abcdef0123";
+
 	beforeAll(async () => {
 		process.env.SISTEMA_ESTOQUE_URL = "http://sistema-estoque.test";
 		process.env.EXTERNAL_SECRET = "test-external-secret";
+		process.env.INTERNAL_SECRET = INTERNAL;
+		process.env.CHATBOT_INTERNAL_SECRET = CHATBOT;
 
 		const moduleRef = await Test.createTestingModule({
 			imports: [AppConfigModule, ListsModule],
@@ -59,11 +64,54 @@ describe("ListsModule", () => {
 
 	afterAll(async () => {
 		await app?.close();
+		delete process.env.INTERNAL_SECRET;
+		delete process.env.CHATBOT_INTERNAL_SECRET;
+	});
+
+	describe("the token (the 2026-11-28 incident)", () => {
+		// Aberta, a rota deixava qualquer um na internet criar Trades no Sistema
+		// Estoque com o segredo do price-cd. A recusa tem de vir antes da fila.
+		it.each([
+			["no token", {}],
+			["a wrong Bearer token", { Authorization: "Bearer wrong" }],
+			// O chatbot não chama esta rota (ADR 0012).
+			["the chatbot's token", { Authorization: `Bearer ${CHATBOT}` }],
+		])("refuses %s with 401 and enqueues nothing", async (_label, headers) => {
+			enqueued.length = 0;
+
+			const response = await request(app.getHttpServer())
+				.post("/lists/run")
+				.set(headers)
+				.send({ steam_id: "76561198000000000" });
+
+			expect(response.status).toBe(401);
+			expect(response.body).toEqual({
+				success: false,
+				error: "Invalid internal_secret",
+			});
+			expect(enqueued).toEqual([]);
+		});
+
+		it("never stores the token from the body in the queued request", async () => {
+			enqueued.length = 0;
+
+			const response = await request(app.getHttpServer())
+				.post("/lists/run")
+				.send({ steam_id: "76561198000000000", internal_secret: INTERNAL });
+
+			expect(response.status).toBe(202);
+			// O pedido validado é o payload que vai para o Redis.
+			expect(enqueued).toEqual([
+				{ steam_id: "76561198000000000", checkGamivoOffer: true },
+			]);
+		});
 	});
 
 	it("accepts the request and returns 202 without running the work inline", async () => {
+		enqueued.length = 0;
 		const response = await request(app.getHttpServer())
 			.post("/lists/run")
+			.set("Authorization", `Bearer ${INTERNAL}`)
 			.send({ steam_id: "76561198000000000" });
 
 		expect(response.status).toBe(202);
@@ -79,6 +127,7 @@ describe("ListsModule", () => {
 		// Formato legado desta rota, diferente de todas as outras.
 		const response = await request(app.getHttpServer())
 			.post("/lists/run")
+			.set("Authorization", `Bearer ${INTERNAL}`)
 			.send({ steam_id: "" });
 
 		expect(response.status).toBe(400);

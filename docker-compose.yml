@@ -38,8 +38,9 @@ services:
     # Mesmo motivo do serviço de produção — ver o comentário lá embaixo.
     init: true
 
+    # Só no loopback, pelo mesmo motivo do serviço de produção — ver lá embaixo.
     ports:
-      - "${HOST_PORT_DEV:-5556}:5555"
+      - "127.0.0.1:${HOST_PORT_DEV:-5556}:5555"
 
     env_file:
       - .env
@@ -121,8 +122,17 @@ services:
     # quem COLHE os mortos. São papéis diferentes — não remover nenhum dos dois.
     init: true
 
+    # Só no loopback do host, nunca em 0.0.0.0. O Docker escreve as próprias
+    # regras de iptables para uma porta publicada e passa por cima do ufw: sem o
+    # `127.0.0.1:`, a porta fica aberta para a internet com o firewall "fechado".
+    # Ninguém precisa dela de fora: o app do Sistema Estoque (`API_PRICE_RESEARCHER`),
+    # o nginx dele (price.carcadeals.com) e o chatbot (`PRICE_CD_URL`) falam com
+    # `price-researcher:5555` pela rede `sistema-estoque-cd`. Nunca aponte um deles
+    # para `host.docker.internal:5555`: de dentro de um container, o loopback do
+    # host não é alcançável. A porta do host serve só para `curl localhost:5555`
+    # na própria VPS (ou por túnel SSH). `test/unit/infrastructure/docker-compose.test.ts` trava isto.
     ports:
-      - "${HOST_PORT:-5555}:5555"
+      - "127.0.0.1:${HOST_PORT:-5555}:5555"
 
     env_file:
       - .env
