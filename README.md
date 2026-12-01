@@ -65,9 +65,9 @@ The API supports two modes controlled by a bearer token:
 | Output | JSON returned in the UI | Pushed to inventory system |
 | Use case | Try it out | Production pipeline |
 
-This allows the tool to be publicly accessible for demonstration while keeping the full pipeline secure. Auth lives in the controller (presentation layer) — the use case is auth-agnostic and only knows whether a `GameTradeImporter` was injected.
+This allows the tool to be publicly accessible for demonstration while keeping the full pipeline secure. Every other route that has an effect outside the price-cd (creating a Trade, writing suppliers in the inventory system, commenting on SteamTrades) has **no demo**: missing or wrong token is `401` and nothing is queued (see "Who can call what" below). Auth lives in the controller (presentation layer) — the use case is auth-agnostic and only knows whether a `GameTradeImporter` was injected.
 
-**One token per consumer.** `internal_secret` accepts either `INTERNAL_SECRET` (the web interface and the inventory system) or `CHATBOT_INTERNAL_SECRET` (the Steam chatbot), compared in constant time. Unsetting `CHATBOT_INTERNAL_SECRET` revokes the chatbot alone; the log records which consumer authenticated, never the token. See `docs/adr/0012-um-token-por-consumidor-da-pesquisa.md`.
+**One token per consumer.** The token goes in `internal_secret` or in an `Authorization: Bearer <token>` header (with the header present, the body field is not read). It is either `INTERNAL_SECRET` (the web interface and the inventory system) or `CHATBOT_INTERNAL_SECRET` (the Steam chatbot), compared in constant time. Unsetting `CHATBOT_INTERNAL_SECRET` revokes the chatbot alone; the log records which consumer authenticated, never the token. See `docs/adr/0012-um-token-por-consumidor-da-pesquisa.md`.
 
 ---
 
@@ -229,6 +229,23 @@ QUEUE_REDIS_TEST_URL=redis://127.0.0.1:6390/15 npx vitest run test/integration/q
 | `GET` | `/api/health` | Liveness probe, plus the price cache state |
 | `GET` | `/api/admin/queues` | Queue dashboard (Bull Board), read-only, behind Basic Auth — only when configured |
 
+### Who can call what
+
+| Route | Protection | Effect outside the price-cd |
+|---|---|---|
+| `GET /`, `GET /api/health`, `GET /api/games/presets` | Public | None (read only) |
+| `POST /api/games/search-id-steam` | Public | None: reads SteamCharts, writes nothing (no inventory call, no Redis) |
+| `POST /api/games/research` without a token | Public demo, 10 games, synchronous | None: no Trade, no queue; only the price cache is written. `currency`, `request_uuid` and `webhook_url` without a token are `400` |
+| `POST /api/games/research` with a token | `INTERNAL_SECRET` or `CHATBOT_INTERNAL_SECRET` | Creates the Trade in the inventory system, sends the webhook |
+| `POST /api/games/research/from-topic` | `INTERNAL_SECRET` or `CHATBOT_INTERNAL_SECRET`, else `401` | Creates the Trade with an offer, sends the webhook |
+| `POST /api/lists/run` | `INTERNAL_SECRET` only, else `401` | Creates Trades in the inventory system |
+| `POST /api/suppliers/find-new` | `INTERNAL_SECRET` only, else `401` | Writes suppliers and Trades in the inventory system, comments on SteamTrades with our account |
+| `GET /api/admin/queues` | Basic Auth; not mounted without credentials | None (read-only, writes answer `405`) |
+
+`lists/run` and `find-new` refuse the chatbot's token on purpose: only the inventory system calls them (ADR 0012). Both were open until 2026-11-29, which let anyone on the internet make the price-cd call the inventory system with its own secret.
+
+The container port is published on the host loopback only (`127.0.0.1:5555`, dev `127.0.0.1:5556`): Docker bypasses `ufw` for published ports. The inventory system (its app and its nginx for `price.carcadeals.com`) and the chatbot reach the service at `http://price-researcher:5555` over the `sistema-estoque-cd` Docker network; `host.docker.internal:5555` no longer works from inside a container. The host port is only for `curl localhost:5555` on the VPS itself.
+
 <details>
 <summary><strong>POST /api/games/research — request body</strong></summary>
 
@@ -257,7 +274,7 @@ Only `gameNames` (non-empty) is required. Every search criterion comes from a **
 - `popularity` — minimum 24h peak players **by price tier**: `upToThreshold` applies to games priced up to `priceThresholdEuro` (inclusive), `aboveThreshold` to pricier ones. Flat popularity is the same value in both. The tiers **only discard**: `0` discards nobody, and a game SteamCharts does not know counts as popularity `0`, so it survives only a tier of `0`.
 - `lookupPopularity` — whether SteamCharts is consulted to report each game's popularity; separate from the tiers on purpose. Off, every game comes back with popularity `0`. Any tier above `0` forces it on (without the number every game would be discarded), whatever is sent. `bundle-research` turns it on with tiers `0/0`: the number is reported and nobody is discarded, not even a game SteamCharts does not know. `bundle-sync` keeps it off.
 - `minPrice` — games must be priced **above** it (default €0.50); send `0` to keep any priced game.
-- `internal_secret` — the consumer's token: `INTERNAL_SECRET` or `CHATBOT_INTERNAL_SECRET`. Missing or wrong, the request gets the demo.
+- `internal_secret` — the consumer's token: `INTERNAL_SECRET` or `CHATBOT_INTERNAL_SECRET`. It may come in `Authorization: Bearer` instead; with the header present, this field is not read. Missing or wrong, the request gets the demo.
 - `delivery` — only with a valid token: `trade` (default) or `respond`. Ignored without a token, which always gets the demo.
 
 **Demo mode response** — `200`, no token or wrong token:
@@ -395,7 +412,7 @@ All fields are required. `currency`, `request_uuid` and `webhook_url` work as in
 |---|---|---|
 | `202` | `{ "success": true, "status": "queued" }` | Stored in the durable queue. The topic is read when the job runs, so a scrape failure arrives as `failed` with `kind: scrape_failed` |
 | `400` | `{ "success": false, "error": "Validation failed", "details": "..." }` | Invalid body, `topic_url` that is not `https://www.steamtrades.com/trade/{code}/...`, `steam_id` that is not a SteamID64, or `webhook_url` host not in `WEBHOOK_ALLOWED_HOSTS` |
-| `401` | `{ "success": false, "error": "Invalid internal_secret" }` | Missing or wrong token (`INTERNAL_SECRET` or `CHATBOT_INTERNAL_SECRET`), checked before the body. This route has no demo mode |
+| `401` | `{ "success": false, "error": "Invalid internal_secret" }` | Missing or wrong token (`INTERNAL_SECRET` or `CHATBOT_INTERNAL_SECRET`, in `internal_secret` or `Authorization: Bearer`), checked before the body. This route has no demo mode |
 | `500` | `{ "success": false, "error": "Internal server error.", "details": "..." }` | The request could not be stored (queue down) |
 
 </details>
@@ -411,6 +428,8 @@ All fields are required. `currency`, `request_uuid` and `webhook_url` work as in
 ```
 
 `steam_id` is required; `checkGamivoOffer` defaults to `true`. Unknown fields are rejected (strict schema).
+
+**Auth:** `Authorization: Bearer <INTERNAL_SECRET>` (how the inventory system sends it), or `internal_secret` in the body, which is dropped before the request is queued. Missing or wrong token, or the chatbot's token: `401` `{ "success": false, "error": "Invalid internal_secret" }`, checked before the body, nothing queued.
 
 Returns `202 Accepted` immediately:
 
@@ -431,6 +450,8 @@ The request is stored in a durable queue before the `202` is sent; the crawl and
 <summary><strong>POST /api/suppliers/find-new</strong></summary>
 
 No request body. Requires `STEAMTRADES_SESSION`, `SISTEMA_ESTOQUE_URL` and `EXTERNAL_SECRET` to be configured on the server.
+
+**Auth:** `Authorization: Bearer <INTERNAL_SECRET>`. Missing or wrong token, or the chatbot's token: `401` `{ "success": false, "error": "Invalid internal_secret" }`, nothing queued. (`EXTERNAL_SECRET` is the other direction, price-cd → inventory system; it is not accepted here.)
 
 **Response** — `202`:
 ```json

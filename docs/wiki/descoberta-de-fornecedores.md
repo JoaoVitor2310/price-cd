@@ -16,6 +16,8 @@ Nessa primeira etapa (coleta), o SteamTrades continua devolvendo anúncios além
 |---|---|
 | Manual | A qualquer momento, sob comando |
 
+Só o Sistema Estoque pode pedir a varredura: o pedido precisa do segredo dele, e sem o segredo é recusado antes de qualquer coisa rodar. A varredura comenta no SteamTrades com a conta da CarcaDeals e grava fornecedores no Sistema Estoque, então ninguém de fora pode dispará-la (até 29/11/2026 qualquer um podia, e isso criou fornecedores de lixo).
+
 ## Passo a passo
 
 | Situação | O que acontece |

@@ -29,10 +29,11 @@ import { GamesLegacyErrorFilter } from "@/nest/games/games-legacy-error.filter.j
 import { ZodValidationPipe } from "@/nest/common/zod-validation.pipe.js";
 import { LazyGameTradeImporter } from "@/infrastructure/games/lazy-game-trade-importer.js";
 import {
+	apiConsumer,
 	InternalSecretGuard,
-	logResearchConsumer,
-	researchConsumer,
-} from "@/nest/games/internal-secret.guard.js";
+	logApiConsumer,
+	requestToken,
+} from "@/nest/common/internal-secret.guard.js";
 import { ResearchLegacyErrorFilter } from "@/nest/games/research-legacy-error.filter.js";
 import {
 	toResearchRequest,
@@ -79,14 +80,12 @@ export class GamesController {
 	 * "wrong internal_secret returns 200 demo, not 403".
 	 *
 	 * Vale o token de qualquer consumidor (ADR 0012): o do Sistema Estoque e da
-	 * interface web, ou o do chatbot.
+	 * interface web, ou o do chatbot, no campo `internal_secret` ou no header
+	 * `Authorization: Bearer` (`requestToken`, o mesmo do guard).
 	 */
-	private isAuthenticated(
-		token: string | undefined,
-		request: Pick<Request, "method" | "path">,
-	): boolean {
-		const consumer = researchConsumer(this.config, token);
-		if (consumer) logResearchConsumer(request, consumer);
+	private isAuthenticated(request: Request): boolean {
+		const consumer = apiConsumer(this.config, requestToken(request));
+		if (consumer) logApiConsumer(request, consumer);
 		return consumer !== undefined;
 	}
 
@@ -175,10 +174,7 @@ export class GamesController {
 		@Req() httpRequest: Request,
 	) {
 		const request = toResearchRequest(body);
-		const authenticated = this.isAuthenticated(
-			body.internal_secret,
-			httpRequest,
-		);
+		const authenticated = this.isAuthenticated(httpRequest);
 
 		if (
 			!authenticated &&

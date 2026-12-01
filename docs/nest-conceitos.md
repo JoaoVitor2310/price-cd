@@ -363,6 +363,12 @@ arquitetura. O que foi escolhido: nada de Guard, a checagem fica no controller.
 
 Esse é o tipo de coisa que vale ter visto: nem todo endpoint com token é "autorização".
 
+As rotas **sem** demo usam o Guard: `InternalSecretGuard` (`src/nest/common/internal-secret.guard.ts`)
+em `research/from-topic`, `lists/run` e `suppliers/find-new`. Ele lança `UnauthorizedException`
+(401) em vez de devolver `false` (403), e o `@AllowedConsumers([...])` no handler, lido pelo
+`Reflector`, restringe a rota a alguns consumidores (ADR 0012). Guard roda antes de pipe: quem
+não tem o token recebe 401 mesmo com o corpo inválido, e o handler, que enfileiraria, nem roda.
+
 ### Interceptors — não usados hoje
 
 Envolvem o handler e podem transformar a resposta ou o erro (padrão AOP: logging, cache,

@@ -44,7 +44,10 @@ export type ContractCase = {
 	env?: Record<string, string | undefined>;
 };
 
-/** Token usado nos casos autenticados. Precisa bater com o `env` do caso. */
+/**
+ * Token usado nos casos autenticados. É o `INTERNAL_SECRET` da bateria
+ * (`setContractEnv`); os casos de pesquisa também o declaram no `env`.
+ */
 export const CONTRACT_SECRET = "contract-secret";
 
 /**
@@ -64,6 +67,9 @@ export const CONTRACT_QUEUE_DOWN = "__contract_queue_down__";
 
 /** O token do chatbot (ADR 0012): ao menos 32 caracteres, diferente do outro. */
 const CONTRACT_CHATBOT_SECRET = "contract-chatbot-secret-0123456789abcdef";
+
+/** Como o Sistema Estoque manda o token (`Http::withToken`). */
+const INTERNAL_BEARER = { Authorization: `Bearer ${CONTRACT_SECRET}` };
 
 const VALID_RESEARCH_BODY = {
 	gameNames: ["Hades"],
@@ -186,6 +192,26 @@ export const CONTRACT_CASES: ContractCase[] = [
 		env: { INTERNAL_SECRET: CONTRACT_SECRET },
 		expectStatus: 202,
 		expectBody: { success: true, status: "queued" },
+	},
+	{
+		route: "/api/games/research",
+		method: "post",
+		// O mesmo `requestToken` do guard: o header vale como o campo.
+		name: "the Bearer token authenticates like internal_secret",
+		body: VALID_RESEARCH_BODY,
+		headers: INTERNAL_BEARER,
+		expectStatus: 202,
+		expectBody: { success: true, status: "queued" },
+	},
+	{
+		route: "/api/games/research",
+		method: "post",
+		// Com o header, o corpo não é consultado: header errado é demo.
+		name: "a wrong Bearer token is demo even with the right internal_secret",
+		body: { ...VALID_RESEARCH_BODY, internal_secret: CONTRACT_SECRET },
+		headers: { Authorization: "Bearer wrong" },
+		expectStatus: 200,
+		expectBody: { success: true, demo: true },
 	},
 	{
 		route: "/api/games/research",
@@ -572,11 +598,59 @@ export const CONTRACT_CASES: ContractCase[] = [
 	},
 
 	// -------------------------------------------------- POST /api/lists/run
+	// Exige o `INTERNAL_SECRET` desde o incidente de 2026-11-28: aberta, deixava
+	// qualquer um criar Trades no Sistema Estoque em nosso nome.
 	{
 		route: "/api/lists/run",
 		method: "post",
-		name: "valid steam_id returns 202 queued",
+		name: "no token returns 401",
 		body: { steam_id: "76561198000000000" },
+		expectStatus: 401,
+		expectBody: { success: false, error: "Invalid internal_secret" },
+	},
+	{
+		route: "/api/lists/run",
+		method: "post",
+		name: "wrong Bearer token returns 401",
+		body: { steam_id: "76561198000000000" },
+		headers: { Authorization: "Bearer wrong" },
+		expectStatus: 401,
+		expectBody: { success: false, error: "Invalid internal_secret" },
+	},
+	{
+		route: "/api/lists/run",
+		method: "post",
+		// Só o Sistema Estoque chama esta rota (ADR 0012).
+		name: "the chatbot's token returns 401",
+		body: { steam_id: "76561198000000000" },
+		headers: { Authorization: `Bearer ${CONTRACT_CHATBOT_SECRET}` },
+		env: { CHATBOT_INTERNAL_SECRET: CONTRACT_CHATBOT_SECRET },
+		expectStatus: 401,
+		expectBody: { success: false, error: "Invalid internal_secret" },
+	},
+	{
+		route: "/api/lists/run",
+		method: "post",
+		// Quem não tem o token não recebe as regras dos campos.
+		name: "invalid body without a token returns 401, not 400",
+		body: { steam_id: "" },
+		expectStatus: 401,
+		expectBody: { success: false, error: "Invalid internal_secret" },
+	},
+	{
+		route: "/api/lists/run",
+		method: "post",
+		name: "valid steam_id with the Bearer token returns 202 queued",
+		body: { steam_id: "76561198000000000" },
+		headers: INTERNAL_BEARER,
+		expectStatus: 202,
+		expectBody: { success: true, status: "queued" },
+	},
+	{
+		route: "/api/lists/run",
+		method: "post",
+		name: "the token in internal_secret also returns 202 queued",
+		body: { steam_id: "76561198000000000", internal_secret: CONTRACT_SECRET },
 		expectStatus: 202,
 		expectBody: { success: true, status: "queued" },
 	},
@@ -585,6 +659,7 @@ export const CONTRACT_CASES: ContractCase[] = [
 		method: "post",
 		name: "queue unavailable returns 500 instead of a 202 for a request that was not stored",
 		body: { steam_id: CONTRACT_QUEUE_DOWN },
+		headers: INTERNAL_BEARER,
 		expectStatus: 500,
 		expectBody: {
 			success: false,
@@ -597,6 +672,7 @@ export const CONTRACT_CASES: ContractCase[] = [
 		method: "post",
 		name: "empty steam_id returns 400 with the message in `data`",
 		body: { steam_id: "" },
+		headers: INTERNAL_BEARER,
 		expectStatus: 400,
 		// A mensagem é em português porque o controller responde assim hoje —
 		// é o contrato em produção, não uma escolha desta bateria. Trocar o
@@ -611,6 +687,7 @@ export const CONTRACT_CASES: ContractCase[] = [
 		method: "post",
 		name: "empty body returns 400",
 		body: {},
+		headers: INTERNAL_BEARER,
 		expectStatus: 400,
 		expectBody: {
 			success: false,
@@ -619,11 +696,39 @@ export const CONTRACT_CASES: ContractCase[] = [
 	},
 
 	// --------------------------------------------- POST /api/suppliers/find-new
+	// Exige o `INTERNAL_SECRET` desde 2026-11-28: a varredura comenta no
+	// SteamTrades com a nossa conta e grava fornecedores no Sistema Estoque.
 	{
 		route: "/api/suppliers/find-new",
 		method: "post",
-		name: "returns 202 queued and ignores the request body",
+		name: "no token returns 401",
 		body: {},
+		expectStatus: 401,
+		expectBody: { success: false, error: "Invalid internal_secret" },
+	},
+	{
+		route: "/api/suppliers/find-new",
+		method: "post",
+		name: "wrong Bearer token returns 401",
+		headers: { Authorization: "Bearer wrong" },
+		expectStatus: 401,
+		expectBody: { success: false, error: "Invalid internal_secret" },
+	},
+	{
+		route: "/api/suppliers/find-new",
+		method: "post",
+		name: "the chatbot's token returns 401",
+		headers: { Authorization: `Bearer ${CONTRACT_CHATBOT_SECRET}` },
+		env: { CHATBOT_INTERNAL_SECRET: CONTRACT_CHATBOT_SECRET },
+		expectStatus: 401,
+		expectBody: { success: false, error: "Invalid internal_secret" },
+	},
+	{
+		route: "/api/suppliers/find-new",
+		method: "post",
+		name: "returns 202 queued with the Bearer token and ignores the request body",
+		body: {},
+		headers: INTERNAL_BEARER,
 		expectStatus: 202,
 		expectBody: { success: true, status: "queued" },
 	},
@@ -631,6 +736,7 @@ export const CONTRACT_CASES: ContractCase[] = [
 		route: "/api/suppliers/find-new",
 		method: "post",
 		name: "queue unavailable returns 500 with NO success field, instead of a 202 for a request that was not stored",
+		headers: INTERNAL_BEARER,
 		env: { CONTRACT_QUEUE_DOWN: "Suppliers" },
 		expectStatus: 500,
 		expectBody: {
@@ -670,6 +776,7 @@ export const CONTRACT_CASES: ContractCase[] = [
 		route: "/api/suppliers/find-new",
 		method: "post",
 		name: "missing configuration returns 500 with NO success field",
+		headers: INTERNAL_BEARER,
 		env: { STEAMTRADES_SESSION: undefined },
 		expectStatus: 500,
 		expectBody: { error: "STEAMTRADES_SESSION is not defined in .env" },
@@ -678,6 +785,7 @@ export const CONTRACT_CASES: ContractCase[] = [
 		route: "/api/suppliers/find-new",
 		method: "post",
 		name: "names SISTEMA_ESTOQUE_URL when only that one is missing",
+		headers: INTERNAL_BEARER,
 		env: { SISTEMA_ESTOQUE_URL: undefined },
 		expectStatus: 500,
 		expectBody: { error: "SISTEMA_ESTOQUE_URL is not defined in .env" },
@@ -686,6 +794,7 @@ export const CONTRACT_CASES: ContractCase[] = [
 		route: "/api/suppliers/find-new",
 		method: "post",
 		name: "names EXTERNAL_SECRET when only that one is missing",
+		headers: INTERNAL_BEARER,
 		env: { EXTERNAL_SECRET: undefined },
 		expectStatus: 500,
 		expectBody: { error: "EXTERNAL_SECRET is not defined in .env" },
