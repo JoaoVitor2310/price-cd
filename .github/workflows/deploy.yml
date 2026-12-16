@@ -25,7 +25,15 @@ jobs:
   # docs/adr/0006-imagem-de-producao-e-construida-no-ci.md.
   build:
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # Só a main vai para produção. No `workflow_run`, `branches: [main]` compara só o
+    # nome do branch, e um PR de um branch chamado `main` (de um fork) também roda o CI:
+    # só vale o CI de um push neste repositório. O deploy manual também precisa sair da
+    # main, senão publicaria a `latest` de outro branch.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
       contents: read
       packages: write
@@ -81,23 +89,31 @@ jobs:
         env:
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
-          envs: GHCR_USER,GHCR_TOKEN
+          envs: GHCR_USER,GHCR_TOKEN,SHA
           script: |
             set -eu
             cd /var/www/price-cd
             # O git pull traz o docker-compose.yml e o docker/ — a imagem vem do GHCR.
-            git pull origin main
+            # --ff-only: um checkout da VPS que divergiu para o deploy em vez de abrir um merge.
+            git pull --ff-only origin main
 
             # Token do próprio job: expira quando o job acaba e nada fica guardado na VPS.
             # O trap remove a credencial do disco mesmo se o pull ou o up falharem.
             trap 'docker logout ghcr.io' EXIT
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
 
+            # A imagem do commit que esta execução construiu, não a `latest`: uma execução
+            # seguinte pode já ter movido a `latest`. Exportado para o pull e o up lerem a mesma tag.
+            export IMAGE_TAG="sha-$SHA"
             # Sem `--build`: se o pull falhar o deploy para, em vez de compilar na VPS.
             docker compose pull price-researcher
+            # A `latest` local acompanha o deploy: um `docker compose up -d` manual na VPS (para
+            # reler o .env, por exemplo) roda sem IMAGE_TAG e voltaria para uma imagem velha.
+            docker tag "ghcr.io/joaovitor2310/price-cd:$IMAGE_TAG" ghcr.io/joaovitor2310/price-cd:latest
             docker compose up -d price-researcher

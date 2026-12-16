@@ -20,6 +20,7 @@ O job de deploy passa o `GITHUB_TOKEN` do próprio workflow pelo SSH (`envs`), f
 
 - O cache de camadas vive no cache do GitHub Actions (`type=gha`), não no BuildKit da VPS. Os crons `docker builder prune` e `docker image prune` da VPS deixam de afetar o tempo do deploy; o prune de imagens passa até a ajudar, apagando as imagens `latest` anteriores.
 - O deploy depende do GHCR e do GitHub estarem no ar. Plano B manual: `docker compose up -d --build price-researcher` (o `build: .` continua no compose de propósito). O deploy normal **nunca** cai nisso: o `pull` é explícito e o script aborta (`set -eu`) se ele falhar.
+- O deploy roda a imagem do commit que ele construiu (`IMAGE_TAG=sha-<commit>`), não a `latest` do GHCR, que um build seguinte pode já ter movido. Depois do pull, ele aponta a `latest` **local** para essa imagem: um `docker compose up -d price-researcher` manual (para reler o `.env`, por exemplo) roda sem `IMAGE_TAG` e, sem isso, voltaria para uma imagem velha.
 - Rollback: `IMAGE_TAG=sha-<commit> docker compose up -d price-researcher`.
 - O nome da imagem precisa ser minúsculo (regra do GHCR) e aparece em dois lugares — `deploy.yml` e `docker-compose.yml`. `test/unit/infrastructure/deploy-workflow.test.ts` falha se os dois divergirem; sem isso a VPS puxaria uma imagem velha sem nenhum erro.
 - O `git pull` na VPS continua existindo, mas só para trazer o `docker-compose.yml` e `docker/`; o código da aplicação vem dentro da imagem.

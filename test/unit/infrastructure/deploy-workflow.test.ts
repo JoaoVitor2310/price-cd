@@ -44,6 +44,23 @@ describe("deploy workflow", () => {
 	describe("build job", () => {
 		const build = jobBlock("build");
 
+		it("runs only after CI passed on a push into main of this repository", () => {
+			expect(build).toContain(
+				"github.event.workflow_run.conclusion == 'success'",
+			);
+			// `branches: [main]` também casa com um PR de fork vindo de um branch chamado main.
+			expect(build).toContain("github.event.workflow_run.event == 'push'");
+			expect(build).toContain(
+				"github.event.workflow_run.head_repository.full_name == github.repository",
+			);
+		});
+
+		it("deploys a manual run only from main", () => {
+			expect(build).toContain(
+				"github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
+			);
+		});
+
 		it("pushes the image and may write packages", () => {
 			expect(build).toMatch(/^\s*packages:\s*write\s*$/m);
 			expect(build).toMatch(/^\s*push:\s*true\s*$/m);
@@ -83,8 +100,30 @@ describe("deploy workflow", () => {
 
 		it("pulls explicitly before bringing the service up, and stops if the pull fails", () => {
 			expect(deploy).toMatch(/^\s*set -eu\s*$/m);
+			expect(deploy).toContain("git pull --ff-only origin main");
 			expect(deploy.indexOf("docker compose pull price-researcher")).toBeGreaterThan(-1);
 			expect(deploy.indexOf("docker compose pull price-researcher")).toBeLessThan(
+				deploy.indexOf("docker compose up -d price-researcher"),
+			);
+		});
+
+		it("runs the image of the commit this run built, not whatever latest is by then", () => {
+			expect(deploy).toMatch(/envs:\s*\S*\bSHA\b/);
+			const tag = deploy.indexOf('export IMAGE_TAG="sha-$SHA"');
+			expect(tag).toBeGreaterThan(-1);
+			expect(tag).toBeLessThan(
+				deploy.indexOf("docker compose pull price-researcher"),
+			);
+		});
+
+		it("moves the local latest to the deployed image, so a manual up does not roll back", () => {
+			const retag = deploy.indexOf(
+				'docker tag "ghcr.io/joaovitor2310/price-cd:$IMAGE_TAG" ghcr.io/joaovitor2310/price-cd:latest',
+			);
+			expect(retag).toBeGreaterThan(
+				deploy.indexOf("docker compose pull price-researcher"),
+			);
+			expect(retag).toBeLessThan(
 				deploy.indexOf("docker compose up -d price-researcher"),
 			);
 		});
