@@ -97,7 +97,8 @@ services:
     # ver docs/adr/0006-imagem-de-producao-e-construida-no-ci.md): a CPU da VPS é
     # emprestada e um build frio ali passava dos 10 minutos.
     #
-    # `IMAGE_TAG` existe para rollback manual — `IMAGE_TAG=sha-<commit> docker compose up -d
+    # O deploy passa `IMAGE_TAG=sha-<commit>` (a imagem que aquela execução construiu).
+    # `IMAGE_TAG` também serve para rollback manual — `IMAGE_TAG=sha-<commit> docker compose up -d
     # price-researcher`. O nome é minúsculo porque o GHCR exige.
     image: ghcr.io/joaovitor2310/price-cd:${IMAGE_TAG:-latest}
 

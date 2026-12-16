@@ -18,9 +18,11 @@ O job de deploy passa o `GITHUB_TOKEN` do próprio workflow pelo SSH (`envs`), f
 
 ## Consequences
 
-- O cache de camadas vive no cache do GitHub Actions (`type=gha`), não no BuildKit da VPS. Os crons `docker builder prune` e `docker image prune` da VPS deixam de afetar o tempo do deploy; o prune de imagens passa até a ajudar, apagando as imagens `latest` anteriores.
+- O cache de camadas vive no cache do GitHub Actions (`type=gha`), não no BuildKit da VPS. Os crons `docker builder prune` e `docker image prune` da VPS deixam de afetar o tempo do deploy.
 - O deploy depende do GHCR e do GitHub estarem no ar. Plano B manual: `docker compose up -d --build price-researcher` (o `build: .` continua no compose de propósito). O deploy normal **nunca** cai nisso: o `pull` é explícito e o script aborta (`set -eu`) se ele falhar.
-- Rollback: `IMAGE_TAG=sha-<commit> docker compose up -d price-researcher`.
+- O deploy roda a imagem do commit que ele construiu (`IMAGE_TAG=sha-<commit>`), não a `latest` do GHCR, que um build seguinte pode já ter movido. Depois do pull, ele aponta a `latest` **local** para essa imagem: um `docker compose up -d price-researcher` manual (para reler o `.env`, por exemplo) roda sem `IMAGE_TAG` e, sem isso, voltaria para uma imagem velha.
+- Cada deploy deixa na VPS uma imagem com a tag do seu commit, que um `docker image prune` sem `-a` não apaga. Por isso o próprio deploy termina apagando as imagens do price-cd (filtro pelo label `org.opencontainers.image.source`) construídas há mais de 10 dias e fora de uso.
+- Rollback: `IMAGE_TAG=sha-<commit> docker compose up -d price-researcher`. Vale para as imagens que ainda estão na VPS; uma mais antiga precisa de `docker login ghcr.io` antes.
 - O nome da imagem precisa ser minúsculo (regra do GHCR) e aparece em dois lugares — `deploy.yml` e `docker-compose.yml`. `test/unit/infrastructure/deploy-workflow.test.ts` falha se os dois divergirem; sem isso a VPS puxaria uma imagem velha sem nenhum erro.
 - O `git pull` na VPS continua existindo, mas só para trazer o `docker-compose.yml` e `docker/`; o código da aplicação vem dentro da imagem.
 - Isto não resolve o steal. Enquanto a CPU da VPS continuar sendo roubada, o Chromium em produção continua lento; o que muda é que o deploy deixa de depender dela.
