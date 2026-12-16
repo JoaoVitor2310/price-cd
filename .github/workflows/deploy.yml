@@ -117,3 +117,9 @@ jobs:
             # reler o .env, por exemplo) roda sem IMAGE_TAG e voltaria para uma imagem velha.
             docker tag "ghcr.io/joaovitor2310/price-cd:$IMAGE_TAG" ghcr.io/joaovitor2310/price-cd:latest
             docker compose up -d price-researcher
+
+            # Cada deploy deixa uma imagem com a tag do seu commit, que um `docker image prune`
+            # sem `-a` nunca apaga. O label limita a limpeza às imagens do price-cd (a VPS tem
+            # outros projetos), e os 10 dias guardam as recentes para rollback. Falhar aqui não
+            # derruba o deploy: o container novo já está de pé.
+            docker image prune -af --filter "until=240h" --filter "label=org.opencontainers.image.source=https://github.com/JoaoVitor2310/price-cd" || echo "image cleanup failed"

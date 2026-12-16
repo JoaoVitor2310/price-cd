@@ -128,6 +128,23 @@ describe("deploy workflow", () => {
 			);
 		});
 
+		it("cleans up only old price-cd images, after the service is up, without failing the deploy", () => {
+			const prunes = deploy
+				.split("\n")
+				.filter((line) => /docker \S+ prune/.test(line));
+			expect(prunes).toHaveLength(1);
+			expect(prunes[0]).toContain("docker image prune -af");
+			expect(prunes[0]).toContain('--filter "until=240h"');
+			// Sem o label, o `-a` apagaria as imagens paradas dos outros projetos da VPS.
+			expect(prunes[0]).toContain(
+				'--filter "label=org.opencontainers.image.source=https://github.com/JoaoVitor2310/price-cd"',
+			);
+			expect(prunes[0]).toContain("|| echo");
+			expect(deploy.indexOf("docker image prune")).toBeGreaterThan(
+				deploy.indexOf("docker compose up -d price-researcher"),
+			);
+		});
+
 		it("authenticates with the job token and removes the credential even on failure", () => {
 			expect(deploy).toMatch(/^\s*packages:\s*read\s*$/m);
 			expect(deploy).toMatch(/envs:\s*GHCR_USER,GHCR_TOKEN/);
