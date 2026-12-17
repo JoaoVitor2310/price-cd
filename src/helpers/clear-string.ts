@@ -249,3 +249,37 @@ export const searchRegion = (stringToSearch: string) => {
 
 	return normalizedString;
 };
+
+/** As regiões que uma busca distingue; vazia é a key global. */
+export type GameRegion = "" | "EU" | "ROW";
+
+/**
+ * O nome a pesquisar quando a região vem num campo à parte: o AllKeyShop e a chave
+ * do cache a leem de dentro do nome (`getRegion`), então o campo vira a única tag.
+ *
+ * `EU` e `ROW` saem de qualquer posição, porque é assim que `getRegion` os lê: em
+ * "Saints Row" com região global, um "Row" esquecido pesquisaria o produto ROW. O
+ * match não perde nada, `clearEdition` tira as mesmas palavras dos dois lados.
+ * "Global" só sai do fim: no meio é parte do nome ("Counter-Strike: Global
+ * Offensive"). Por isso não serve o `removeRegion`, que o tira de todo lugar.
+ */
+export const withRegion = (name: string, region: GameRegion): string => {
+	const base = name
+		.replace(/\b(?:row|eu)\b/gi, "")
+		.replace(/[\s([]+global[\s)\]]*$/i, "")
+		// O que sobra da tag: "Game (EU)" e "Game - EU".
+		.replace(/[([]\s*[)\]]/g, "")
+		.replace(/[\s\-–|]+$/, "")
+		.replace(/\s{2,}/g, " ")
+		.trim();
+	return region === "" ? base : `${base} ${region}`;
+};
+
+/**
+ * Os trechos em que `normalizeGameName` pode igualar dois jogos diferentes:
+ * - quantidade, que ela apaga: "x2", "10x"... e o "X4" de "Mega Man X4";
+ * - "the", que ela apaga: "The Forest" e "Forest";
+ * - "X" solto, que ela lê como 10: "Mega Man X" e "Mega Man 10".
+ */
+export const ambiguousWords = (name: string): string[] =>
+	(name.toLowerCase().match(/\bx\d*\b|\b\d+x\b|\bthe\b/g) ?? []).sort();

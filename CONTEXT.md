@@ -58,6 +58,10 @@ _Avoid_: usar para um remaster/relançamento com produto próprio — isso é Ve
 Relançamento de um jogo que o AllKeyShop trata como PRODUTO separado no catálogo — resultado de busca próprio — mesmo compartilhando o nome-base com o jogo original (ex.: "Skyrim" 2011 vs "Skyrim Special Edition" 2021). A palavra de edição só entra pra desempatar entre Versões candidatas com o mesmo nome-base, nunca para filtrar Edições.
 _Avoid_: Edição (reservado para variação de preço dentro do mesmo produto, ver acima), Remaster
 
+**ID da Gamivo**:
+O número do produto na Gamivo (`gamivo_id`), que diz em qual oferta uma key é vendida. É de um jogo numa região e numa Edição: "Crysis 2" e "Crysis 2 EU" têm IDs diferentes. O price-cd o descobre pela oferta da Gamivo no AllKeyShop, e o Sistema Estoque o grava na key. Um ID errado vende a key na oferta de outro produto, por isso na dúvida não se informa nenhum.
+_Avoid_: slug (o trecho da URL da Gamivo usado para chegar ao ID)
+
 **Preço de mercado**:
 O melhor preço de um jogo no AllKeyShop, em euros — o que a key vale para revenda. Chama-se `market_price_euro` em todo lugar — no contrato com o Sistema Estoque e na resposta demo da interface web (antes `price_euro`, renomeado porque se confundia com o valor ofertado ao fornecedor). **Não é a oferta**: a oferta é a Moeda de oferta (`offer_price`), calculada pelo Sistema Estoque. O Fornecedor nunca vê o Preço de mercado.
 _Avoid_: Preço, `price_euro` (nome antigo do campo), usar para o valor que se propõe ao Fornecedor

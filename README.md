@@ -129,14 +129,14 @@ src/
 ├── schemas/           # Zod schemas + parse helpers
 ├── application/       # Application layer, one directory per subdomain
 │   ├── games/
-│   │   ├── use-cases/ #   ResearchGamesUseCase, EnqueueResearchGamesUseCase, RunResearchJobUseCase
+│   │   ├── use-cases/ #   ResearchGamesUseCase, EnqueueResearchGamesUseCase, RunResearchJobUseCase, FindGamivoIdsUseCase
 │   │   ├── services/  #   PriceGames — the pricing engine shared by every flow; CachedPriceFetcher
-│   │   └── ports/     #   PopularityFetcher, PriceFetcher, CatalogPriceSource, PriceCache, GameTradeImporter, TradeWithOfferCreator, ResearchQueue, ResearchResultNotifier
+│   │   └── ports/     #   PopularityFetcher, PriceFetcher, PriceLookupFetcher, CatalogPriceSource, PriceCache, GameTradeImporter, TradeWithOfferCreator, ResearchQueue, ResearchResultNotifier
 │   ├── lists/         #   RunListsUseCase, EnqueueRunListsUseCase
 │   ├── suppliers/     #   FindNewSuppliersUseCase
 │   └── bump/          #   BumpTopicsUseCase
 ├── domain/            # Pure business rules (no Node, no HTTP)
-│   ├── games/         #   search presets + popularity tiers, partitionByPrice, filterExcludedGames
+│   ├── games/         #   search presets + popularity tiers, partitionByPrice, filterExcludedGames, matchRequestedProduct
 │   ├── lists/         #   ListTopic entity
 │   └── suppliers/     #   HaveListing parsing
 ├── infrastructure/    # Concrete adapters implementing port interfaces
@@ -224,6 +224,7 @@ QUEUE_REDIS_TEST_URL=redis://127.0.0.1:6390/15 npx vitest run test/integration/q
 | `POST` | `/api/games/research/from-topic` | Async, authenticated: research every game of a SteamTrades topic, create the Trade with an offer and report by webhook |
 | `GET` | `/api/games/presets` | List the named search presets: a human `label` plus their criteria |
 | `POST` | `/api/games/search-id-steam` | Resolve Steam IDs for a list of games |
+| `POST` | `/api/games/search-id-gamivo` | Authenticated: find the Gamivo product id of each game by name and region |
 | `POST` | `/api/lists/run` | Async: crawl a Steam user's trade lists and run full analysis |
 | `POST` | `/api/suppliers/find-new` | Async, queued: scan SteamTrades for new suppliers offering games for TF2 keys, PayPal, euros or dollars |
 | `GET` | `/api/health` | Liveness probe, plus the price cache state |
@@ -235,6 +236,7 @@ QUEUE_REDIS_TEST_URL=redis://127.0.0.1:6390/15 npx vitest run test/integration/q
 |---|---|---|
 | `GET /`, `GET /api/health`, `GET /api/games/presets` | Public | None (read only) |
 | `POST /api/games/search-id-steam` | Public | None: reads SteamCharts, writes nothing (no inventory call, no Redis) |
+| `POST /api/games/search-id-gamivo` | `INTERNAL_SECRET` only, else `401` | None in the inventory system. Uses the shared browser and our Gamivo API key; writes only the price cache |
 | `POST /api/games/research` without a token | Public demo, 10 games, synchronous | None: no Trade, no queue; only the price cache is written. `currency`, `request_uuid` and `webhook_url` without a token are `400` |
 | `POST /api/games/research` with a token | `INTERNAL_SECRET` or `CHATBOT_INTERNAL_SECRET` | Creates the Trade in the inventory system, sends the webhook |
 | `POST /api/games/research/from-topic` | `INTERNAL_SECRET` or `CHATBOT_INTERNAL_SECRET`, else `401` | Creates the Trade with an offer, sends the webhook |
@@ -242,7 +244,7 @@ QUEUE_REDIS_TEST_URL=redis://127.0.0.1:6390/15 npx vitest run test/integration/q
 | `POST /api/suppliers/find-new` | `INTERNAL_SECRET` only, else `401` | Writes suppliers and Trades in the inventory system, comments on SteamTrades with our account |
 | `GET /api/admin/queues` | Basic Auth; not mounted without credentials | None (read-only, writes answer `405`) |
 
-`lists/run` and `find-new` refuse the chatbot's token on purpose: only the inventory system calls them (ADR 0012). Both were open until 2026-11-29, which let anyone on the internet make the price-cd call the inventory system with its own secret.
+`lists/run`, `find-new` and `search-id-gamivo` refuse the chatbot's token on purpose: only the inventory system calls them (ADR 0012). The first two were open until 2026-11-29, which let anyone on the internet make the price-cd call the inventory system with its own secret.
 
 The container port is published on the host loopback only (`127.0.0.1:5555`, dev `127.0.0.1:5556`): Docker bypasses `ufw` for published ports. The inventory system (its app and its nginx for `price.carcadeals.com`) and the chatbot reach the service at `http://price-researcher:5555` over the `sistema-estoque-cd` Docker network; `host.docker.internal:5555` no longer works from inside a container. The host port is only for `curl localhost:5555` on the VPS itself.
 
@@ -414,6 +416,55 @@ All fields are required. `currency`, `request_uuid` and `webhook_url` work as in
 | `400` | `{ "success": false, "error": "Validation failed", "details": "..." }` | Invalid body, `topic_url` that is not `https://www.steamtrades.com/trade/{code}/...`, `steam_id` that is not a SteamID64, or `webhook_url` host not in `WEBHOOK_ALLOWED_HOSTS` |
 | `401` | `{ "success": false, "error": "Invalid internal_secret" }` | Missing or wrong token (`INTERNAL_SECRET` or `CHATBOT_INTERNAL_SECRET`, in `internal_secret` or `Authorization: Bearer`), checked before the body. This route has no demo mode |
 | `500` | `{ "success": false, "error": "Internal server error.", "details": "..." }` | The request could not be stored (queue down) |
+
+</details>
+
+<details>
+<summary><strong>POST /api/games/search-id-gamivo — request body</strong></summary>
+
+Finds the Gamivo product id of each game. Called by the inventory system for keys it imported without one. A wrong id would list the key under another product's offer, so when in doubt no id is returned.
+
+```json
+{ "games": [{ "id": 42, "name": "Deep Rock Galactic: Survivor", "region": "" }] }
+```
+
+- `games`: 1 to 20. Unknown fields are rejected (strict schema).
+- `id`: positive integer, only to match each result to its game; returned as received.
+- `name`: non-empty.
+- `region`: `""` (global), `"EU"` or `"ROW"`; anything else is `400`. It always wins over a region tag inside `name`.
+
+**Auth:** `Authorization: Bearer <INTERNAL_SECRET>`. This route has no demo mode.
+
+**Response** — `200`, synchronous, with exactly one result per requested game, in the same order:
+
+```json
+{
+  "success": true,
+  "data": {
+    "games": [
+      { "id": 42, "status": "found", "gamivo_id": "12345" },
+      { "id": 43, "status": "not-found", "reason": "no-offer" },
+      { "id": 44, "status": "failed" }
+    ]
+  }
+}
+```
+
+| `status` | Meaning |
+|---|---|
+| `found` | `gamivo_id` is a string of digits, present only here |
+| `not-found` | Definitive. `reason`, present only here, is `no-offer` when AllKeyShop has the game in that region and edition but no Gamivo offer for it, or `not-in-catalog` when it does not have the game, region or edition (or only has another version, such as "Skyrim Special Edition" for "Skyrim") |
+| `failed` | Could not tell: the search failed, there is a Gamivo offer but its id was not resolved (always the case without `API_KEY_GAMIVO`), or the product found cannot be told apart from the requested one |
+
+| Status | Body | When |
+|---|---|---|
+| `400` | `{ "success": false, "error": "Validation failed", "details": "..." }` | Invalid body |
+| `401` | `{ "success": false, "error": "Invalid internal_secret" }` | Missing or wrong token, or the chatbot's token, checked before the body |
+| `500` | `{ "success": false, "error": "Internal server error.", "details": "..." }` | The browser died mid-batch. Games already resolved are in the price cache, so calling again only searches the rest |
+
+Each game gets a `[GAMIVO ID]` line in the container log with its outcome and an explanation more detailed than `reason`.
+
+It shares the price cache and the browser with the research: a game priced in the last hour is answered without a search, and a request that arrives during a long research waits for it, up to `SERVER_TIMEOUT_MS`.
 
 </details>
 

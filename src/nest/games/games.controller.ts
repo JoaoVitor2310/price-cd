@@ -18,6 +18,7 @@ import {
 } from "@/application/games/use-cases/enqueue-research-games.use-case.js";
 import { GameTradeImporter } from "@/application/games/ports/game-trade-importer.port.js";
 import { PopularityFetcher } from "@/application/games/ports/game-search.ports.js";
+import { FindGamivoIdsUseCase } from "@/application/games/use-cases/find-gamivo-ids.use-case.js";
 import { ResearchGamesUseCase } from "@/application/games/use-cases/research-games.use-case.js";
 import type { Env } from "@/config/env.schema.js";
 import {
@@ -25,10 +26,12 @@ import {
 	SEARCH_PRESET_NAMES,
 	SEARCH_PRESETS,
 } from "@/domain/games/search-presets.js";
+import { AllExceptionsFilter } from "@/nest/common/all-exceptions.filter.js";
 import { GamesLegacyErrorFilter } from "@/nest/games/games-legacy-error.filter.js";
 import { ZodValidationPipe } from "@/nest/common/zod-validation.pipe.js";
 import { LazyGameTradeImporter } from "@/infrastructure/games/lazy-game-trade-importer.js";
 import {
+	AllowedConsumers,
 	apiConsumer,
 	InternalSecretGuard,
 	logApiConsumer,
@@ -41,6 +44,8 @@ import {
 } from "@/nest/games/research-request.mapper.js";
 import { TopicResearchErrorFilter } from "@/nest/games/topic-research-error.filter.js";
 import {
+	type GamivoIdLookup,
+	gamivoIdLookupSchema,
 	type ResearchFromTopicBody,
 	type ResearchGamesBody,
 	researchFromTopicBodySchema,
@@ -52,11 +57,11 @@ import {
 
 /**
  * As rotas de `games`: pesquisa de preço (`research`), os presets que a
- * alimentam e a busca de Steam ID. Aqui o pipe valida, o filter traduz o erro, e
+ * alimentam e as buscas de Steam ID e de ID da Gamivo. Aqui o pipe valida, o filter traduz o erro, e
  * o método só descreve o caminho feliz.
  *
  * `@UseFilters` porque o 500 de `search-id-steam` diverge do global — ver o
- * filter. `research` declara o próprio.
+ * filter. As outras rotas que podem falhar declaram o próprio.
  */
 @Controller("games")
 @UseFilters(GamesLegacyErrorFilter)
@@ -65,6 +70,7 @@ export class GamesController {
 		private readonly popularityFetcher: PopularityFetcher,
 		private readonly researchGamesUseCase: ResearchGamesUseCase,
 		private readonly enqueueResearchGamesUseCase: EnqueueResearchGamesUseCase,
+		private readonly findGamivoIdsUseCase: FindGamivoIdsUseCase,
 		private readonly tradeImporter: GameTradeImporter,
 		private readonly config: ConfigService<Env, true>,
 	) {}
@@ -129,6 +135,26 @@ export class GamesController {
 			success: true,
 			data: steamIdLookupResponseSchema.parse({ games }),
 		};
+	}
+
+	/**
+	 * Descobre o ID da Gamivo de cada jogo. Síncrona: quem chama é uma rotina do
+	 * Sistema Estoque, com poucos jogos e disposta a esperar.
+	 *
+	 * Só o consumidor `internal` (ADR 0012): a rota ocupa o navegador e usa a nossa
+	 * credencial da Gamivo. Nasceu sem legado, então responde os erros no formato do
+	 * filter global, declarado aqui para o do controller não trocar o 500.
+	 */
+	@Post("search-id-gamivo")
+	@HttpCode(HttpStatus.OK)
+	@UseGuards(InternalSecretGuard)
+	@AllowedConsumers(["internal"])
+	@UseFilters(AllExceptionsFilter)
+	async searchIdGamivo(
+		@Body(new ZodValidationPipe(gamivoIdLookupSchema)) body: GamivoIdLookup,
+	) {
+		const games = await this.findGamivoIdsUseCase.execute(body.games);
+		return { success: true, data: { games } };
 	}
 
 	/**

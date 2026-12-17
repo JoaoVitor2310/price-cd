@@ -78,6 +78,21 @@ export type PriceLookup =
 	| { status: "failed" };
 
 /**
+ * O desfecho de cada jogo, passando pelo cache de preço.
+ *
+ * Existe ao lado do `PriceFetcher` porque ele omite quem o catálogo não tem, e quem
+ * procura o ID da Gamivo precisa separar "não existe" de "não deu para saber". O
+ * `CachedPriceFetcher` implementa os dois, com o mesmo cache e as mesmas chaves.
+ *
+ * A chave do mapa é o nome como foi pedido. Nome sem entrada não teve resposta:
+ * trate como `failed`. Erro fatal (browser morto) é lançado, e o que já tinha sido
+ * respondido fica no cache.
+ */
+export abstract class PriceLookupFetcher {
+	abstract lookup(gameNames: string[]): Promise<Map<string, PriceLookup>>;
+}
+
+/**
  * A busca de preço no catálogo, um resultado por nome pedido.
  *
  * Separada do `PriceFetcher` porque o cache precisa distinguir "não tem" de "não

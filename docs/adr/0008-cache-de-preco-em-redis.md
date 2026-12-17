@@ -17,7 +17,7 @@ O ADR 0001 proibia armazenamento local no price-cd, e citava cache em disco como
 
 ## Onde mora
 
-A porta `PriceCache` fica em `application/`. `CachedPriceFetcher` é um decorator de `PriceFetcher`, também em `application/`, porque "o que é cacheável" é política, testável sem Redis. O `PriceGames` não sabe que o cache existe. O adapter Redis só faz `get`/`set` com TTL.
+A porta `PriceCache` fica em `application/`. `CachedPriceFetcher` é um decorator de `PriceFetcher`, também em `application/`, porque "o que é cacheável" é política, testável sem Redis. O `PriceGames` não sabe que o cache existe. O mesmo objeto implementa a porta `PriceLookupFetcher`, que dá o desfecho de cada jogo (`priced`, `not-found`, `failed`) para a busca do ID da Gamivo: lá, o preço guardado com oferta e sem `gamivo_id` conta como `failed`. O adapter Redis só faz `get`/`set` com TTL.
 
 ## O cache nunca derruba a pesquisa
 

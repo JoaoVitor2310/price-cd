@@ -12,6 +12,7 @@
  */
 
 import type { FoundGames } from "@/application/games/game.types.js";
+import type { PriceLookup } from "@/application/games/ports/game-search.ports.js";
 import { ResearchQueueUnavailableError } from "@/application/games/ports/research-queue.port.js";
 import { CONTRACT_BOOM, CONTRACT_QUEUE_DOWN } from "./contract-cases.js";
 
@@ -53,6 +54,29 @@ export const popularityFetcherDouble = () => ({
 
 export const priceFetcherDouble = () => ({
 	fetch: async (games: FoundGames[]) => ({ games, failed: [] }),
+});
+
+/** Um desfecho por nome, para o contrato de `search-id-gamivo`. */
+export const priceLookupFetcherDouble = () => ({
+	lookup: async (gameNames: string[]) => {
+		if (gameNames.includes(CONTRACT_BOOM)) {
+			throw new Error("contract double: forced failure");
+		}
+		const outcome = (name: string): PriceLookup => {
+			if (name === "Gone") return { status: "not-found" };
+			if (name === "Flaky") return { status: "failed" };
+			return {
+				status: "priced",
+				price: {
+					bestPrice: 4.2,
+					hasGamivoOffer: name !== "Unsold",
+					gamivo_id: name === "Unsold" ? undefined : "12345",
+					foundName: name,
+				},
+			};
+		};
+		return new Map(gameNames.map((name) => [name, outcome(name)]));
+	},
 });
 
 export const tradeImporterDouble = () => ({

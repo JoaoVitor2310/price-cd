@@ -4,6 +4,7 @@ import {
 	CatalogPriceSource,
 	PopularityFetcher,
 	PriceFetcher,
+	PriceLookupFetcher,
 } from "@/application/games/ports/game-search.ports.js";
 import { GameTradeImporter } from "@/application/games/ports/game-trade-importer.port.js";
 import type { ResearchGamesRunner } from "@/application/games/ports/research-games-runner.port.js";
@@ -16,6 +17,7 @@ import { PriceGames } from "@/application/games/services/price-games.js";
 import { ReadTopicGames } from "@/application/games/services/read-topic-games.js";
 import { EnqueueResearchGamesUseCase } from "@/application/games/use-cases/enqueue-research-games.use-case.js";
 import { CreateResearchTrade } from "@/application/games/services/create-research-trade.js";
+import { FindGamivoIdsUseCase } from "@/application/games/use-cases/find-gamivo-ids.use-case.js";
 import { ResearchGamesUseCase } from "@/application/games/use-cases/research-games.use-case.js";
 import { RunResearchJobUseCase } from "@/application/games/use-cases/run-research-job.use-case.js";
 import { ListTopicFetcherFactory } from "@/application/lists/ports/list-run.ports.js";
@@ -105,12 +107,23 @@ const stockCredentials = (config: ConfigService<Env, true>) => {
 		/**
 		 * O `PriceFetcher` que o motor recebe é o decorator com cache, que chama o
 		 * AllKeyShop só para os misses. O `PriceGames` não sabe que o cache existe.
+		 *
+		 * As duas portas são a mesma instância (`useExisting`): a busca do ID da
+		 * Gamivo lê e grava o mesmo cache da pesquisa de preço.
 		 */
 		{
-			provide: PriceFetcher,
+			provide: CachedPriceFetcher,
 			useFactory: (source: CatalogPriceSource, cache: PriceCache) =>
 				new CachedPriceFetcher(source, cache),
 			inject: [CatalogPriceSource, PriceCache],
+		},
+		{ provide: PriceFetcher, useExisting: CachedPriceFetcher },
+		{ provide: PriceLookupFetcher, useExisting: CachedPriceFetcher },
+		{
+			provide: FindGamivoIdsUseCase,
+			useFactory: (prices: PriceLookupFetcher) =>
+				new FindGamivoIdsUseCase(prices),
+			inject: [PriceLookupFetcher],
 		},
 
 		/**

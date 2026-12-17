@@ -7,6 +7,7 @@ import {
 	CatalogPriceSource,
 	PopularityFetcher,
 	PriceFetcher,
+	PriceLookupFetcher,
 } from "@/application/games/ports/game-search.ports.js";
 import { PriceCache } from "@/application/games/ports/price-cache.port.js";
 import { ResearchQueue } from "@/application/games/ports/research-queue.port.js";
@@ -95,6 +96,8 @@ describe("GamesModule", () => {
 		}).compile();
 
 		expect(moduleRef.get(PriceFetcher)).toBeInstanceOf(CachedPriceFetcher);
+		// A busca do ID da Gamivo usa a mesma instância, logo o mesmo cache.
+		expect(moduleRef.get(PriceLookupFetcher)).toBe(moduleRef.get(PriceFetcher));
 		expect(moduleRef.get(CatalogPriceSource)).toBeInstanceOf(
 			AllKeyShopPriceFetcher,
 		);
