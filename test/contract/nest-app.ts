@@ -3,6 +3,7 @@ import { Test } from "@nestjs/testing";
 import {
 	PopularityFetcher,
 	PriceFetcher,
+	PriceLookupFetcher,
 } from "@/application/games/ports/game-search.ports.js";
 import { ResearchQueue } from "@/application/games/ports/research-queue.port.js";
 import { ListTopicFetcherFactory } from "@/application/lists/ports/list-run.ports.js";
@@ -16,6 +17,7 @@ import {
 	listTopicFetcherDouble,
 	popularityFetcherDouble,
 	priceFetcherDouble,
+	priceLookupFetcherDouble,
 	researchQueueDouble,
 } from "./doubles.js";
 
@@ -60,6 +62,8 @@ export async function createContractNestApp(): Promise<NestExpressApplication> {
 		.useValue(popularityFetcherDouble())
 		.overrideProvider(PriceFetcher)
 		.useValue(priceFetcherDouble())
+		.overrideProvider(PriceLookupFetcher)
+		.useValue(priceLookupFetcherDouble())
 		.overrideProvider(ListTopicFetcherFactory)
 		.useValue({ create: listTopicFetcherDouble })
 		// As filas são inertes: o contrato de um 202 é "aceitei e enfileirei",

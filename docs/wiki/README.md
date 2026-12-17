@@ -6,7 +6,7 @@ Visão de alto nível de como o price-cd funciona — pra entender o que roda, q
 
 Ele encontra jogos baratos e populares em anúncios de troca no SteamTrades, decide quais valem a pena comprar, e manda essas oportunidades pro Sistema Estoque como propostas de negociação (Trades). Hoje as buscas rodam sob comando; só o Bump de Tópicos roda sozinho.
 
-## Os 5 processos
+## Os 6 processos
 
 | Processo | O que faz | Quando roda | Cria Trade automaticamente? |
 |---|---|---|---|
@@ -14,6 +14,7 @@ Ele encontra jogos baratos e populares em anúncios de troca no SteamTrades, dec
 | [Reabastecimento de Fornecedores](reabastecimento-de-fornecedores.md) | Revisita fornecedores já conhecidos pra ver se têm jogos novos | Sob comando — quem aciona decide quando | Sim, automaticamente |
 | [Interface Web do Price Researcher](interface-web.md) | Um usuário envia uma lista de jogos pela página do próprio price-researcher | Sob demanda, pela interface web | Só se o token interno for informado |
 | [Pesquisa pedida pelo chatbot](pesquisa-pelo-chatbot.md) | Um Fornecedor manda uma lista ou o link do tópico pelo chat da Steam; o price-cd pesquisa e avisa o chatbot do resultado | Sob demanda, pelo chatbot | Sim — com a oferta já decidida pelo Sistema Estoque |
+| [Busca do ID da Gamivo](busca-do-id-da-gamivo.md) | O Sistema Estoque manda jogos cujas keys entraram sem o ID da Gamivo; o price-cd descobre o ID pelo nome e pela região | Sob demanda, por uma rotina do Sistema Estoque, a cada minuto | Não se aplica |
 | [Bump de Tópicos](bump-de-topicos.md) | Mantém os anúncios do próprio CarcaDeals visíveis no topo do SteamTrades | A cada 5 minutos (automático) | Não se aplica |
 
 ## Preço guardado por 1 hora

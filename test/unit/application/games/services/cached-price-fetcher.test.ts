@@ -412,3 +412,29 @@ describe("CachedPriceFetcher", () => {
 		).rejects.toThrow("browser died");
 	});
 });
+
+describe("CachedPriceFetcher.lookup", () => {
+	it("gives each name its outcome, including the ones fetch leaves out", async () => {
+		vi.spyOn(console, "log").mockImplementation(() => {});
+		const cache = fakeCache({ [priceCacheKey("Hades")]: priced() });
+		const source = fakeSource({
+			Gone: { status: "not-found" },
+			Flaky: { status: "failed" },
+		});
+
+		const lookups = await buildFetcher(source, cache).lookup([
+			"Hades",
+			"Gone",
+			"Flaky",
+			"Unanswered",
+		]);
+
+		expect([...lookups]).toEqual([
+			["Hades", priced()],
+			["Gone", { status: "not-found" }],
+			["Flaky", { status: "failed" }],
+		]);
+		expect(cache.store.has(priceCacheKey("Gone"))).toBe(true);
+		expect(cache.store.has(priceCacheKey("Flaky"))).toBe(false);
+	});
+});

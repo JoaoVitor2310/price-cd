@@ -5,6 +5,7 @@ import type {
 	PriceFetcher,
 	PriceFetchResult,
 	PriceLookup,
+	PriceLookupFetcher,
 } from "@/application/games/ports/game-search.ports.js";
 import type {
 	CachedPrice,
@@ -64,23 +65,39 @@ const withPrice = (game: FoundGames, catalog: CatalogPrice): FoundGames => {
  * sabe que o cache existe, e "o que é cacheável" fica testável sem Redis.
  * Ver `docs/adr/0008-cache-de-preco-em-redis.md`.
  *
+ * É também o `PriceLookupFetcher`: `lookup` é a busca com cache, um desfecho por
+ * jogo, e `fetch` é ela no formato que o `PriceGames` pede.
+ *
  * Sem `@Injectable()`: `application/` nunca importa `@nestjs/*`.
  */
-export class CachedPriceFetcher implements PriceFetcher {
+export class CachedPriceFetcher implements PriceFetcher, PriceLookupFetcher {
 	constructor(
 		private readonly source: CatalogPriceSource,
 		private readonly cache: PriceCache,
 	) {}
 
 	async fetch(games: FoundGames[]): Promise<PriceFetchResult> {
-		if (games.length === 0) return { games: [], failed: [] };
+		const lookups = await this.lookup(games.map((game) => game.name));
+
+		const priced: FoundGames[] = [];
+		const failed: string[] = [];
+		for (const game of games) {
+			const lookup = lookups.get(game.name);
+			if (lookup?.status === "priced") priced.push(withPrice(game, lookup.price));
+			else if (lookup?.status === "failed") failed.push(game.name);
+		}
+		return { games: priced, failed };
+	}
+
+	async lookup(gameNames: string[]): Promise<Map<string, PriceLookup>> {
+		if (gameNames.length === 0) return new Map();
 
 		// Nomes diferentes podem cair na mesma chave ("Crysis™ 2" e "crysis 2"): o
 		// cache e o catálogo trabalham por chave, e cada chave é pesquisada uma vez.
 		const nameByKey = new Map<string, string>();
-		for (const game of games) {
-			const key = priceCacheKey(game.name);
-			if (!nameByKey.has(key)) nameByKey.set(key, game.name);
+		for (const name of gameNames) {
+			const key = priceCacheKey(name);
+			if (!nameByKey.has(key)) nameByKey.set(key, name);
 		}
 
 		const lookups = new Map<string, PriceLookup>(
@@ -127,13 +144,11 @@ export class CachedPriceFetcher implements PriceFetcher {
 			if (toStore.size > 0) await this.cache.set(toStore);
 		}
 
-		const priced: FoundGames[] = [];
-		const failed: string[] = [];
-		for (const game of games) {
-			const lookup = lookups.get(priceCacheKey(game.name));
-			if (lookup?.status === "priced") priced.push(withPrice(game, lookup.price));
-			else if (lookup?.status === "failed") failed.push(game.name);
+		const byName = new Map<string, PriceLookup>();
+		for (const name of gameNames) {
+			const lookup = lookups.get(priceCacheKey(name));
+			if (lookup) byName.set(name, lookup);
 		}
-		return { games: priced, failed };
+		return byName;
 	}
 }

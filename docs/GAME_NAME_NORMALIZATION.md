@@ -90,6 +90,7 @@ Ou seja, `clearEdition` normaliza o nome base para comparação, mas `hasEdition
 | Matching no SteamCharts | `clearString → clearDLC → clearEdition → lowercase` |
 | Query no AllKeyShop | `clearQuantity` |
 | Matching no AllKeyShop | `clearEdition → clearString → clearQuantity → lowercase` + guarda `hasEdition` |
+| Busca do ID da Gamivo (`search-id-gamivo`) | `withRegion` antes do pipeline do AllKeyShop (o campo de região troca a tag do nome); depois, `matchRequestedProduct` confere se o produto achado é o pedido |
 
 ---
 

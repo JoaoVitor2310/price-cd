@@ -14,6 +14,7 @@ const build = () => {
 		{} as never,
 		research as never,
 		enqueue as never,
+		{} as never,
 		{ import: vi.fn() } as never,
 		config as never,
 	);

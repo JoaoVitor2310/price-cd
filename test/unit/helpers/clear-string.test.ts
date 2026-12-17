@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+	ambiguousWords,
 	clearDLC,
 	clearEdition,
 	clearString,
@@ -7,6 +8,7 @@ import {
 	hasEdition,
 	normalizeGameName,
 	removeRegion,
+	withRegion,
 } from "@/helpers/clear-string.js";
 
 // ---------------------------------------------------------------------------
@@ -309,5 +311,70 @@ describe("normalizeGameName", () => {
 
 	it("keeps distinct games distinct", () => {
 		expect(normalizeGameName("Crysis 2")).not.toBe(normalizeGameName("Crysis 3"));
+	});
+});
+
+// ---------------------------------------------------------------------------
+// withRegion
+// ---------------------------------------------------------------------------
+
+describe("withRegion", () => {
+	it("appends the region as the only tag the search reads", () => {
+		expect(withRegion("Crysis 2", "EU")).toBe("Crysis 2 EU");
+		expect(withRegion("Crysis 2", "ROW")).toBe("Crysis 2 ROW");
+		expect(withRegion("Crysis 2", "")).toBe("Crysis 2");
+	});
+
+	it.each([
+		["Crysis 2 EU", "ROW", "Crysis 2 ROW"],
+		["Crysis 2 EU", "", "Crysis 2"],
+		["Crysis 2 (ROW)", "EU", "Crysis 2 EU"],
+		["Crysis 2 - EU", "", "Crysis 2"],
+		["Crysis 2 Global", "", "Crysis 2"],
+		["Crysis 2 [GLOBAL]", "EU", "Crysis 2 EU"],
+	] as const)(
+		"the field wins over the tag in the name: %s + '%s'",
+		(name, region, expected) => {
+			expect(withRegion(name, region)).toBe(expected);
+		},
+	);
+
+	it("does not read a game called Saints Row as a ROW key, and still matches it in the catalog", () => {
+		const searched = withRegion("Saints Row IV", "");
+
+		expect(getRegion("Saints Row IV")).toBe("row");
+		expect(getRegion(searched)).toBe("global");
+		expect(normalizeGameName(searched)).toBe(
+			normalizeGameName("Saints Row IV"),
+		);
+	});
+
+	it("keeps 'Global' when it is part of the game's name", () => {
+		expect(withRegion("Counter-Strike: Global Offensive", "EU")).toBe(
+			"Counter-Strike: Global Offensive EU",
+		);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// ambiguousWords
+// ---------------------------------------------------------------------------
+
+describe("ambiguousWords", () => {
+	it.each([
+		["Mega Man X4", "Mega Man"],
+		["Hades 10x", "Hades"],
+		["The Forest", "Forest"],
+		["Mega Man X", "Mega Man 10"],
+	])("tells %s from %s, which the normalization makes equal", (a, b) => {
+		expect(normalizeGameName(a)).toBe(normalizeGameName(b));
+		expect(ambiguousWords(a)).not.toEqual(ambiguousWords(b));
+	});
+
+	it("ignores the other ways of writing the same name", () => {
+		expect(ambiguousWords("Dungeons II")).toEqual(ambiguousWords("Dungeons 2"));
+		expect(ambiguousWords("THE Witcher® 3")).toEqual(
+			ambiguousWords("The Witcher 3"),
+		);
 	});
 });

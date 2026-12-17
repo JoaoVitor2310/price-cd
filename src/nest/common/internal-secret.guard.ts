@@ -84,7 +84,7 @@ export const logApiConsumer = (
  * Restringe a rota a alguns consumidores. Sem o decorator, o guard aceita
  * qualquer token configurado — o caso da `from-topic`, que o chatbot usa.
  *
- * `lists/run` e `suppliers/find-new` aceitam só `internal`: quem as chama é o
+ * `lists/run`, `suppliers/find-new` e `games/search-id-gamivo` aceitam só `internal`: quem as chama é o
  * Sistema Estoque, e o token do chatbot ali só aumentaria o que um vazamento do
  * chatbot alcança (ADR 0012, "Rotas que só o Sistema Estoque chama").
  */

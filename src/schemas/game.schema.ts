@@ -31,6 +31,34 @@ export type GameIdSteamResponse = z.infer<typeof gameIdSteamResponseSchema>;
 export type SteamIdLookup = z.infer<typeof steamIdLookupSchema>;
 export type SteamIdLookupResponse = z.infer<typeof steamIdLookupResponseSchema>;
 
+/** Cada jogo ocupa o navegador por segundos, e a resposta sai na mesma requisição. */
+const GAMIVO_ID_LOOKUP_MAX_GAMES = 20;
+
+/** Corpo de `POST /api/games/search-id-gamivo`. */
+export const gamivoIdLookupSchema = z.strictObject({
+	games: z
+		.array(
+			z.strictObject({
+				id: z
+					.number()
+					.int()
+					.positive({ message: "id must be a positive integer" }),
+				name: z.string().trim().min(1, { message: "Game name is required" }),
+				// Uma região fora da lista seria lida como global por `getRegion`, e o id
+				// devolvido seria o de outro produto.
+				region: z.enum(["", "EU", "ROW"], {
+					message: 'region must be one of: "" (global), EU, ROW',
+				}),
+			}),
+		)
+		.min(1, { message: "At least one game is required" })
+		.max(GAMIVO_ID_LOOKUP_MAX_GAMES, {
+			message: `At most ${GAMIVO_ID_LOOKUP_MAX_GAMES} games per request`,
+		}),
+});
+
+export type GamivoIdLookup = z.infer<typeof gamivoIdLookupSchema>;
+
 const gameNamesSchema = z
 	.array(
 		z
